@@ -1,0 +1,25 @@
+上传个人名片二维码被拒绝：这不是微信群二维码（需要 weixin.qq.com/g/…）。识别到： https://u.wechat.com/EPersonalCard
+GET /api/v1/links/ai/current → 200 {"slug":"ai","available":true,"group":{"id":1,"name":"流程测试 1 群","url":"https://weixin.qq.com/g/AQYAAFlowTestGroupOne01","uploaded_at":"2026-12-02T12:42:57.005Z","expires_at":"2026-12-09T12:42:57.005Z"}}
+无 token → 401
+POST /api/v1/links/ai/view → 200 {"ok":true,"group_id":1}
+标记 1 群已满后 GET current → 200 {"slug":"ai","available":true,"group":{"id":2,"name":"流程测试 2 群","url":"https://weixin.qq.com/g/AQYAAFlowTestGroupTwo02","uploaded_at":"2026-12-02T12:43:00.238Z","expires_at":"2026-12-09T12:43:00.238Z"}}
+GET /g/ai.png 重新生成的二维码解码 → https://weixin.qq.com/g/AQYAAFlowTestGroupTwo02（与原链接一致）
+两个群都标记已满后 GET current → 200 {"slug":"ai","available":false,"group":null}
+没有可用群时 GET /g/ai.png → 404 image/png
+MCP initialize → qrlive 2025-06-18
+MCP tools/list（只读 token）→ list_links, get_stats
+MCP 只读 token 调用写工具 → isError=true this token is read-only
+MCP upload_qr(群 1，截图 base64) → { "ok": true, "group_id": 1, "url": "https://weixin.qq.com/g/AQYAAFlowTestGroupOne01", "uploaded_at": "2026-12-02T12:43:05.471Z", "expires_at": "2026-12-09T12:43:05.471Z" }
+MCP upload_qr(个人名片码) → isError=true not a WeChat group QR code (decoded: https://u.wechat.com/EPersonalCard)
+MCP set_group_status(1, active) → { "ok": true, "group_id": 1, "status": "active" }
+恢复 1 群后 GET current → group 1
+MCP reorder_groups([2,1]) → { "ok": true }
+MCP set_group_status(2, active) → ok
+调换顺序后 GET current → group 2（2 群排第一）
+MCP get_stats → [{"group_id":null,"views":0,"fetches":2},{"group_id":1,"views":1,"fetches":2},{"group_id":2,"views":1,"fetches":4}]
+
+# Cron（wrangler dev --test-scheduled，Bark 指向本地假服务）
+标记两个群已满时，Bark 立即收到：{"title":"qrlive：「AI 交流群」没有可用的群","body":"活码 ai 下所有群都已满、停用或群码过期，现在没有群可以展示。请上传新群码或加一个新群。"}
+把 1 群改成 2 小时后过期、2 群改成 1 小时前已过期，触发 /cdn-cgi/handler/scheduled：
+  第一次 → Bark 收到 {"title":"qrlive：2 项需要处理","body":"❌ 「AI 交流群」/ 流程测试 2 群：群码已过期，请上传新码\n⏰ 「AI 交流群」/ 流程测试 1 群：群码 1 小时后过期"}
+  同一天第二次 → 不再发送（每天一次）
