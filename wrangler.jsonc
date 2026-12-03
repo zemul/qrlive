@@ -1,0 +1,28 @@
+// qrlive Cloudflare deployment config.
+// - First deploy: `npm run deploy` creates the D1 database and R2 bucket automatically (no ids needed).
+// - Secrets: `wrangler secret put SETUP_TOKEN` (used once to set the admin password), plus optional
+//   reminder channels: BARK_URL, TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID, EMAIL_API_KEY + EMAIL_FROM + EMAIL_TO (+ EMAIL_API_URL).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "qrlive",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/admin/api/*", "/g/*", "/mcp"]
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "qrlive", "migrations_dir": "worker/migrations" }],
+  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "qrlive-images" }],
+  // Hourly: "no usable group" alerts go out right away; the daily digest is sent at REMINDER_HOUR local time.
+  "triggers": { "crons": ["0 * * * *"] },
+  "vars": {
+    "TIMEZONE": "Asia/Shanghai",
+    "REMINDER_HOUR": "10",
+    "LANG": "zh"
+  },
+  "observability": { "enabled": true }
+}

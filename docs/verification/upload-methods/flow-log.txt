@@ -1,0 +1,16 @@
+① Cmd/Ctrl+V 粘贴截图 → 识别并上传 1 群
+② 拖拽截图到上传框 → 识别并上传 2 群
+③ 输入非群链接 → 拒绝：不是微信群链接（需要 https://weixin.qq.com/g/…）
+③ 粘贴群链接文本 → 上传 3 群（无截图）
+④ Cmd/Ctrl+V 粘贴个人名片截图 → 拒绝：这不是微信群二维码（需要 weixin.qq.com/g/…）。识别到： https://u.wechat.com/EPersonalCard
+④ 「从剪贴板粘贴」按钮读到链接 → https://weixin.qq.com/g/AQYAAClipboardLink04
+④ 粘贴区域收到链接 → https://weixin.qq.com/g/AQYAAClipboardLink04
+GET current → 群 1 https://weixin.qq.com/g/AQYAAPasteGroupOne01
+1、2 群标记已满 → 群 3 https://weixin.qq.com/g/AQYAALinkGroupThree03（链接添加的群），过期 2026-12-10T07:47:43.608Z（上传 2026-12-03T07:47:43.608Z + 7 天）
+/g/ai.png 解码 → https://weixin.qq.com/g/AQYAALinkGroupThree03（与粘贴的链接一致）
+MCP upload_qr(group 3, url) → { "ok": true, "group_id": 3, "url": "https://weixin.qq.com/g/AQYAAMcpLinkOnly05", "source": "link", "uploaded_at": "2026-12-03T07:47:51.549Z", "expires_at": "2026-12-10T07:47:51.549Z" }
+MCP upload_qr(非群链接) → isError=true not a WeChat group link (expected https://weixin.qq.com/g/...)
+MCP upload_qr(链接和截图不一致) → isError=true the link does not match the QR code in the image
+MCP upload_qr(都不传) → isError=true an image or a link is required
+MCP list_links 来源 → [[1,"image"],[2,"image"],[3,"link"]]
+3 群菜单：「看原截图」按钮数量 = 0

@@ -1,0 +1,8 @@
+SETUP_TOKEN=change-me-to-a-long-random-string
+# BARK_URL=https://api.day.app/<device_key>
+# TELEGRAM_BOT_TOKEN=
+# TELEGRAM_CHAT_ID=
+# EMAIL_API_URL=https://api.resend.com/emails
+# EMAIL_API_KEY=
+# EMAIL_FROM=qrlive <qrlive@example.com>
+# EMAIL_TO=you@example.com
