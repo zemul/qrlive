@@ -80,7 +80,13 @@ npm test
 
 1. **Create a live code** under **Live codes → New live code**, with a name and a slug such as `ai`. The slug is your fixed entry point.
 2. **Add groups** to it. Their order is the serving priority.
-3. **Upload a group QR**: open the group QR in WeChat, take a screenshot, then tap **Upload QR** and pick it. The browser decodes the QR first and only accepts WeChat group links (`weixin.qq.com/g/…`). The decoded link, group name, upload time and expiry (upload + 7 days) go to D1; the original screenshot goes to R2 and is visible only in the admin.
+3. **Upload a group QR**: tap **Upload QR** on a group and use any of these:
+   - **Choose a screenshot**: open the group QR in WeChat, take a screenshot, pick it from your photos.
+   - **Paste a screenshot**: press Cmd/Ctrl+V on a computer; on a phone, long-press the paste area and choose Paste, or tap **Paste from clipboard** (hidden when the browser cannot read the clipboard).
+   - **Drag and drop** the screenshot onto the upload box.
+   - **Paste the link**: put `https://weixin.qq.com/g/…` in the text field, no screenshot needed. There is no original image in R2 for these, and the admin marks them **Added from a link**.
+
+   Screenshots are decoded in the browser first. Every method accepts only WeChat group links (`weixin.qq.com/g/…`) and rejects anything else, and every code expires 7 days after upload. The link, group name, upload time and expiry go to D1; the original screenshot goes to R2 and is visible only in the admin.
 4. **Automatic selection**: the first group that is *active and not expired* is served. Tap **Mark full** when a group fills up and the next one takes over. Expired codes are skipped until you upload a new one.
 5. **Reminders**: the cron runs hourly.
    - At `REMINDER_HOUR` (default 10:00 Beijing time) a daily digest lists codes with less than a day left, expired codes that were not replaced, and active groups without a code. Expired codes are nagged every day until replaced, or until the group is marked full or disabled.
@@ -147,9 +153,9 @@ claude mcp add --transport http qrlive https://qrlive.<subdomain>.workers.dev/mc
 | `get_stats` | View statistics for a live code (per group and per day) |
 | `set_group_status` | Mark a group `full`, `disabled` or `active` |
 | `reorder_groups` | Change the group order |
-| `upload_qr` | Upload a group QR screenshot (base64 PNG/JPEG); decoded and validated server-side |
+| `upload_qr` | Set a new group QR: pass `url` (the group link, cheapest) or `image_base64` (PNG/JPEG screenshot, decoded server-side); if both are given they must match. Same checks as the admin |
 
-Decoding large screenshots on the server is CPU-heavy and may exceed the Workers free-plan limit; crop to the QR code if that happens.
+Decoding large screenshots on the server is CPU-heavy and may exceed the Workers free-plan limit; pass `url` instead, or crop to the QR code.
 
 ## Stack
 

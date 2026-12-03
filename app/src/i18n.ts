@@ -96,6 +96,20 @@ const zh = {
   error: '出错了',
   language: 'English',
   history: '历史群码',
+  pickImage: '选择截图',
+  dropHint: '把群码截图拖到这里，或按 Cmd/Ctrl+V 粘贴',
+  pasteArea: '手机：长按这里，选「粘贴」',
+  pasteFromClipboard: '从剪贴板粘贴',
+  orLink: '或者直接粘贴群链接',
+  linkPlaceholder: 'https://weixin.qq.com/g/…',
+  useLink: '使用链接',
+  notWechatLink: '不是微信群链接（需要 https://weixin.qq.com/g/…）',
+  clipboardEmpty: '剪贴板里没有图片或微信群链接',
+  clipboardDenied: '浏览器不允许读取剪贴板，请长按粘贴区域或按 Cmd/Ctrl+V',
+  addedByLink: '通过链接添加',
+  source: '来源',
+  sourceImage: '截图',
+  reselect: '重新选择',
 };
 
 export type Dict = typeof zh;
@@ -194,6 +208,20 @@ const en: Dict = {
   error: 'Something went wrong',
   language: '中文',
   history: 'Previous codes',
+  pickImage: 'Choose screenshot',
+  dropHint: 'Drop the group QR screenshot here, or press Cmd/Ctrl+V',
+  pasteArea: 'On phones: long-press here and choose Paste',
+  pasteFromClipboard: 'Paste from clipboard',
+  orLink: 'Or paste the group link',
+  linkPlaceholder: 'https://weixin.qq.com/g/…',
+  useLink: 'Use link',
+  notWechatLink: 'Not a WeChat group link (needs https://weixin.qq.com/g/…)',
+  clipboardEmpty: 'No image or WeChat group link in the clipboard',
+  clipboardDenied: 'Clipboard access was blocked. Long-press the paste area or press Cmd/Ctrl+V.',
+  addedByLink: 'Added from a link',
+  source: 'Source',
+  sourceImage: 'Screenshot',
+  reselect: 'Choose again',
 };
 
 const DICTS: Record<Lang, Dict> = { zh, en };

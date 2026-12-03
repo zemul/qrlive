@@ -151,3 +151,15 @@ input:focus { border-color: var(--brand); }
 .toast.bad { background: var(--bad); }
 [hidden] { display: none !important; }
 .switch input:disabled + span { opacity: .45; cursor: default; }
+.dropzone { border: 2px dashed var(--line); border-radius: 16px; padding: 22px 16px; text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: pointer; transition: .15s; }
+.dropzone.over { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
+.dropzone-icon { font-size: 28px; line-height: 1; }
+.paste-row { display: flex; gap: 8px; margin-top: 10px; align-items: stretch; }
+.paste-area { flex: 1; min-height: 42px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--muted); font-size: 13.5px; outline: none; -webkit-user-select: text; user-select: text; caret-color: transparent; }
+.paste-area:empty::before { content: attr(data-placeholder); }
+.paste-area:focus { border-color: var(--brand); }
+.link-form { margin-top: 6px; }
+.link-form button.block { margin-top: 0; }
+.link-qr { width: 200px; height: 200px; padding: 8px; background: #fff; }
+.link-qr svg { width: 100%; height: 100%; display: block; }
+.via-link { color: var(--muted); }

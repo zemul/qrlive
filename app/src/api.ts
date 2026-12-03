@@ -39,6 +39,7 @@ export interface Group {
   position: number;
   url: string | null;
   qr_image_id: number | null;
+  qr_source: 'image' | 'link' | null;
   uploaded_at: number | null;
   expires_at: number | null;
   stats: Stats;

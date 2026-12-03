@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { GROUP_STATUSES, displayStatus, isValidSlug, parseWechatGroupUrl, pickGroup, type GroupStatus } from '../shared/rules';
+import { GROUP_STATUSES, displayStatus, isValidSlug, pickGroup, type GroupStatus } from '../shared/rules';
+import { resolveUpload } from '../shared/upload';
 import {
   SESSION_COOKIE,
   SESSION_TTL_MS,
@@ -62,6 +63,7 @@ function groupJson(g: GroupRow, at: number) {
     position: g.position,
     url: g.qr_url,
     qr_image_id: g.qr_image_id,
+    qr_source: g.qr_url ? (g.qr_has_image ? 'image' : 'link') : null,
     uploaded_at: g.qr_uploaded_at,
     expires_at: g.qr_expires_at,
   };
@@ -343,25 +345,31 @@ admin.delete('/groups/:id', async (c) => {
   return c.json({ ok: true });
 });
 
-/** Upload: multipart with `file` (original screenshot) and `url` (decoded in the browser with jsQR). */
+/**
+ * Upload: multipart with `url` (decoded in the browser with jsQR, or pasted as text) and an optional `file`
+ * (the original screenshot). Without a file the code is stored as "added from a link" and nothing goes to R2.
+ */
 admin.post('/groups/:id/qr', async (c) => {
   const id = Number(c.req.param('id'));
   if (!(await getGroup(c.env.DB, id))) return c.json({ error: 'not_found' }, 404);
   const form = await c.req.formData();
-  const url = parseWechatGroupUrl(String(form.get('url') ?? ''));
-  if (!url) return c.json({ error: 'not_wechat_group' }, 400);
+  const r = resolveUpload(undefined, String(form.get('url') ?? ''));
+  if (!r.ok) return c.json({ error: 'not_wechat_group' }, 400);
   const file = form.get('file');
-  if (!(file instanceof File)) return c.json({ error: 'file_required' }, 400);
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const chk = checkImage(bytes);
-  if (!chk.ok) return c.json({ error: 'bad_image', detail: chk.error }, 400);
-  const saved = await saveQr(c.env, { groupId: id, url, image: { bytes, type: chk.type }, now: now() });
+  let image: { bytes: Uint8Array; type: string } | undefined;
+  if (file instanceof File && file.size > 0) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const chk = checkImage(bytes);
+    if (!chk.ok) return c.json({ error: 'bad_image', detail: chk.error }, 400);
+    image = { bytes, type: chk.type };
+  }
+  const saved = await saveQr(c.env, { groupId: id, url: r.url, image, now: now() });
   c.executionCtx.waitUntil(checkNoGroup(c.env, now(), new URL(c.req.url).origin));
-  return c.json(saved);
+  return c.json({ ...saved, source: image ? 'image' : 'link' });
 });
 
 admin.get('/groups/:id/history', async (c) => {
-  const rows = await c.env.DB.prepare('SELECT id, url, group_name, uploaded_at, expires_at, size FROM qr_images WHERE group_id = ? ORDER BY uploaded_at DESC LIMIT 20')
+  const rows = await c.env.DB.prepare('SELECT id, url, group_name, uploaded_at, expires_at, size, (r2_key IS NOT NULL) AS has_image FROM qr_images WHERE group_id = ? ORDER BY uploaded_at DESC LIMIT 20')
     .bind(Number(c.req.param('id')))
     .all();
   return c.json(rows.results);

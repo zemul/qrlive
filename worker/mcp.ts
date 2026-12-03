@@ -1,6 +1,7 @@
 // Minimal stateless MCP server over Streamable HTTP (JSON responses, no SSE).
 // Spec: https://modelcontextprotocol.io/specification/2025-06-18/basic/transports
-import { GROUP_STATUSES, displayStatus, parseWechatGroupUrl, pickGroup, type GroupStatus } from '../shared/rules';
+import { GROUP_STATUSES, displayStatus, pickGroup, type GroupStatus } from '../shared/rules';
+import { resolveUpload } from '../shared/upload';
 import type { TokenScope } from './auth';
 import { checkNoGroup } from './cron';
 import { dailySeries, getGroup, getLinkBySlug, getSetting, listGroups, listLinks, reorderGroups, saveQr, setGroupStatus, stats } from './db';
@@ -63,6 +64,7 @@ const TOOLS: Tool[] = [
             status: displayStatus(g, now),
             stored_status: g.status,
             url: g.qr_url,
+            source: g.qr_url ? (g.qr_has_image ? 'image' : 'link') : null,
             uploaded_at: iso(g.qr_uploaded_at),
             expires_at: iso(g.qr_expires_at),
           })),
@@ -129,37 +131,45 @@ const TOOLS: Tool[] = [
   {
     name: 'upload_qr',
     description:
-      'Upload a new WeChat group QR screenshot for a group (base64 PNG or JPEG). The server decodes it and only accepts weixin.qq.com/g/... links. Expires 7 days after upload.',
+      'Set a new WeChat group QR for a group. Pass either `url` (the https://weixin.qq.com/g/... link, cheapest) or `image_base64` (PNG/JPEG screenshot, decoded on the server), or both (they must match). Only WeChat group links are accepted. Expires 7 days after upload.',
     inputSchema: {
       type: 'object',
-      properties: { group_id: { type: 'integer' }, image_base64: { type: 'string', description: 'PNG or JPEG bytes, base64 (data: URL prefix allowed)' } },
-      required: ['group_id', 'image_base64'],
+      properties: {
+        group_id: { type: 'integer' },
+        url: { type: 'string', description: 'WeChat group link, https://weixin.qq.com/g/...' },
+        image_base64: { type: 'string', description: 'PNG or JPEG bytes, base64 (data: URL prefix allowed). Large screenshots may exceed the free-plan CPU limit; prefer `url` or crop.' },
+      },
+      required: ['group_id'],
     },
     write: true,
     async run(env, a, now, waitUntil) {
       const id = int(a, 'group_id');
       if (!(await getGroup(env.DB, id))) throw new ToolError('group not found');
-      const b64 = str(a, 'image_base64').replace(/^data:[^,]*,/, '').replace(/\s+/g, '');
-      let bytes: Uint8Array;
-      try {
-        bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-      } catch {
-        throw new ToolError('image_base64 is not valid base64');
+      const provided = typeof a.url === 'string' ? a.url : undefined;
+      let image: { bytes: Uint8Array; type: string } | undefined;
+      let decoded: string | null | undefined;
+      if (typeof a.image_base64 === 'string' && a.image_base64) {
+        const b64 = a.image_base64.replace(/^data:[^,]*,/, '').replace(/\s+/g, '');
+        let bytes: Uint8Array;
+        try {
+          bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        } catch {
+          throw new ToolError('image_base64 is not valid base64');
+        }
+        const chk = checkImage(bytes);
+        if (!chk.ok) throw new ToolError(chk.error);
+        try {
+          decoded = readQr(bytes);
+        } catch (e) {
+          throw new ToolError(e instanceof Error ? e.message : String(e));
+        }
+        image = { bytes, type: chk.type };
       }
-      const chk = checkImage(bytes);
-      if (!chk.ok) throw new ToolError(chk.error);
-      let text: string | null;
-      try {
-        text = readQr(bytes);
-      } catch (e) {
-        throw new ToolError(e instanceof Error ? e.message : String(e));
-      }
-      if (!text) throw new ToolError('no QR code found in the image');
-      const url = parseWechatGroupUrl(text);
-      if (!url) throw new ToolError(`not a WeChat group QR code (decoded: ${text.slice(0, 100)})`);
-      const saved = await saveQr(env, { groupId: id, url, image: { bytes, type: chk.type }, now });
+      const r = resolveUpload(decoded, provided);
+      if (!r.ok) throw new ToolError(r.error);
+      const saved = await saveQr(env, { groupId: id, url: r.url, image, now });
       waitUntil(checkNoGroup(env, now));
-      return { ok: true, group_id: id, url, uploaded_at: iso(saved.uploaded_at), expires_at: iso(saved.expires_at) };
+      return { ok: true, group_id: id, url: r.url, source: r.source, uploaded_at: iso(saved.uploaded_at), expires_at: iso(saved.expires_at) };
     },
   },
 ];

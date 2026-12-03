@@ -14,11 +14,13 @@ export interface GroupRow extends GroupLike {
   current_qr_id: number | null;
   created_at: number;
   qr_image_id: number | null;
+  /** 1 when the original screenshot is in R2, 0 when the code was added from a pasted link. */
+  qr_has_image: number | null;
 }
 
 const GROUP_SELECT = `
   SELECT g.id, g.link_id, g.name, g.status, g.position, g.current_qr_id, g.created_at,
-         q.id AS qr_image_id, q.url AS qr_url, q.uploaded_at AS qr_uploaded_at, q.expires_at AS qr_expires_at
+         q.id AS qr_image_id, (q.r2_key IS NOT NULL) AS qr_has_image, q.url AS qr_url, q.uploaded_at AS qr_uploaded_at, q.expires_at AS qr_expires_at
   FROM groups g LEFT JOIN qr_images q ON q.id = g.current_qr_id`;
 
 export async function listLinks(db: D1Database): Promise<LinkRow[]> {

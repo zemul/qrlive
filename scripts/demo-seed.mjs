@@ -24,7 +24,9 @@ for (const [id, link, name, status, pos, ago] of groups) {
   sql.push(`INSERT INTO groups (id, link_id, name, status, position, created_at) VALUES (${id}, ${link}, ${q(name)}, '${status}', ${pos}, ${now - 30 * D});`);
   if (ago != null) {
     const up = now - ago;
-    sql.push(`INSERT INTO qr_images (id, group_id, url, group_name, uploaded_at, expires_at) VALUES (${id}, ${id}, 'https://weixin.qq.com/g/Demo${id}AbCdEfGhIjK', ${q(name)}, ${up}, ${up + 7 * D});`);
+    // group 3 was added from a pasted link (no screenshot in R2); the others from screenshots
+    const r2 = id === 3 ? 'NULL' : `'demo/${id}.png'`;
+    sql.push(`INSERT INTO qr_images (id, group_id, url, group_name, uploaded_at, expires_at, r2_key, content_type) VALUES (${id}, ${id}, 'https://weixin.qq.com/g/Demo${id}AbCdEfGhIjK', ${q(name)}, ${up}, ${up + 7 * D}, ${r2}, 'image/png');`);
     sql.push(`UPDATE groups SET current_qr_id = ${id} WHERE id = ${id};`);
   }
 }

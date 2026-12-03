@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { renderSVG } from 'uqr';
 import { computeExpiresAt, formatRemaining, parseWechatGroupUrl } from '../../shared/rules';
+import { findWechatGroupUrl, pickImageFile } from '../../shared/upload';
 import { api, ApiError, type Group, type Link, type Overview, type Settings, type Token } from './api';
 import { decodeQrFile } from './decode';
 import { setLang, useI18n, type Dict } from './i18n';
@@ -133,9 +135,7 @@ function StatusChip({ g }: { g: Group }) {
 function GroupRow({ link, g, idx, now, serving, onChanged, toast }: { link: Link; g: Group; idx: number; now: number; serving: boolean; onChanged: () => void; toast: (s: string, bad?: boolean) => void }) {
   const { t, lang } = useI18n();
   const [menu, setMenu] = useState(false);
-  const [upload, setUpload] = useState<{ file: File; url: string; preview: string } | null>(null);
-  const [decoding, setDecoding] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
 
   const patch = async (body: object) => {
     setMenu(false);
@@ -155,38 +155,6 @@ function GroupRow({ link, g, idx, now, serving, onChanged, toast }: { link: Link
     await api(`/links/${link.id}/order`, { method: 'POST', json: { group_ids: ids } });
     onChanged();
   };
-  const onFile = async (file: File | undefined) => {
-    if (!file) return;
-    setDecoding(true);
-    try {
-      const text = await decodeQrFile(file);
-      if (!text) return toast(t.notQr, true);
-      const url = parseWechatGroupUrl(text);
-      if (!url) return toast(`${t.notWechatGroup} ${text.slice(0, 60)}`, true);
-      setUpload({ file, url, preview: URL.createObjectURL(file) });
-    } catch {
-      toast(t.notQr, true);
-    } finally {
-      setDecoding(false);
-      if (fileRef.current) fileRef.current.value = '';
-    }
-  };
-  const doUpload = async () => {
-    if (!upload) return;
-    const fd = new FormData();
-    fd.set('file', upload.file);
-    fd.set('url', upload.url);
-    try {
-      await api(`/groups/${g.id}/qr`, { method: 'POST', body: fd });
-      toast(t.uploaded);
-      URL.revokeObjectURL(upload.preview);
-      setUpload(null);
-      onChanged();
-    } catch (e) {
-      toast(errText(t, e), true);
-    }
-  };
-
   const left = g.expires_at != null ? g.expires_at - now : null;
   const urgent = g.status === 'active' && left != null && left < 24 * 3600 * 1000;
 
@@ -201,6 +169,7 @@ function GroupRow({ link, g, idx, now, serving, onChanged, toast }: { link: Link
             {serving && <span className="chip s-serving">● {t.serving}</span>}
           </div>
           <div className="group-meta">
+            {g.qr_source === 'link' && <span className="via-link">🔗 {t.addedByLink}</span>}
             {left != null && <span className={urgent ? 'urgent' : ''}>{left > 0 ? `${t.remaining} ${formatRemaining(left, lang)}` : `${t.expiredAgo} · ${fmtTime(g.expires_at!, lang)}`}</span>}
             <span>
               {t.views} · {t.today} {g.stats.today} · {t.week} {g.stats.week} · {t.total} {g.stats.total}
@@ -209,8 +178,8 @@ function GroupRow({ link, g, idx, now, serving, onChanged, toast }: { link: Link
         </div>
       </div>
       <div className="group-actions">
-        <button className="primary small" onClick={() => fileRef.current?.click()} disabled={decoding}>
-          {decoding ? t.decoding : t.upload}
+        <button className="primary small" onClick={() => setUploading(true)}>
+          {t.upload}
         </button>
         {g.status === 'active' ? (
           <button className="small" onClick={() => patch({ status: 'full' })}>
@@ -224,7 +193,6 @@ function GroupRow({ link, g, idx, now, serving, onChanged, toast }: { link: Link
         <button className="small ghost" onClick={() => setMenu(true)} aria-label={t.more}>
           ⋯
         </button>
-        <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
       </div>
       {menu && (
         <Sheet title={g.name} onClose={() => setMenu(false)}>
@@ -242,7 +210,8 @@ function GroupRow({ link, g, idx, now, serving, onChanged, toast }: { link: Link
             >
               {t.rename}
             </button>
-            {g.qr_image_id && (
+            {g.qr_source === 'link' && <p className="muted small">🔗 {t.addedByLink}</p>}
+            {g.qr_image_id && g.qr_source === 'image' && (
               <a className="btn" href={`/admin/api/images/${g.qr_image_id}`} target="_blank" rel="noreferrer">
                 {t.viewOriginal}
               </a>
@@ -262,31 +231,208 @@ function GroupRow({ link, g, idx, now, serving, onChanged, toast }: { link: Link
           </div>
         </Sheet>
       )}
-      {upload && (
-        <Sheet
-          title={t.upload}
-          onClose={() => {
-            URL.revokeObjectURL(upload.preview);
-            setUpload(null);
+      {uploading && (
+        <UploadSheet
+          g={g}
+          toast={toast}
+          onClose={() => setUploading(false)}
+          onDone={() => {
+            setUploading(false);
+            onChanged();
           }}
-        >
-          <img className="upload-preview" src={upload.preview} alt="" />
+        />
+      )}
+    </li>
+  );
+}
+
+type Pending = { url: string; source: 'image' | 'link'; file?: File; preview?: string };
+
+/** Upload a group QR: choose / paste / drag-drop a screenshot, use the clipboard button, or paste the link itself. */
+function UploadSheet({ g, onClose, onDone, toast }: { g: Group; onClose: () => void; onDone: () => void; toast: (s: string, bad?: boolean) => void }) {
+  const { t, lang } = useI18n();
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [linkText, setLinkText] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+  const pasteRef = useRef<HTMLDivElement>(null);
+  const canReadClipboard = typeof navigator !== 'undefined' && !!navigator.clipboard && 'read' in navigator.clipboard;
+
+  const reset = () => {
+    if (pending?.preview) URL.revokeObjectURL(pending.preview);
+    setPending(null);
+  };
+  const close = () => {
+    if (pending?.preview) URL.revokeObjectURL(pending.preview);
+    onClose();
+  };
+
+  const handleFile = async (file: File) => {
+    setBusy(true);
+    try {
+      const text = await decodeQrFile(file);
+      if (!text) return toast(t.notQr, true);
+      const url = parseWechatGroupUrl(text);
+      if (!url) return toast(`${t.notWechatGroup} ${text.slice(0, 60)}`, true);
+      setPending({ url, source: 'image', file, preview: URL.createObjectURL(file) });
+    } catch {
+      toast(t.notQr, true);
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+  const handleText = (text: string): boolean => {
+    const url = parseWechatGroupUrl(text) ?? findWechatGroupUrl(text);
+    if (!url) {
+      toast(t.notWechatLink, true);
+      return false;
+    }
+    setPending({ url, source: 'link' });
+    return true;
+  };
+
+  // Cmd/Ctrl+V anywhere while the sheet is open (and long-press paste into the paste area on phones).
+  const handlers = useRef({ handleFile, handleText });
+  handlers.current = { handleFile, handleText };
+  useEffect(() => {
+    if (pending) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.tagName === 'INPUT') return; // the link field handles its own text
+      const dt = e.clipboardData;
+      if (!dt) return;
+      const file = pickImageFile(dt.items, dt.files);
+      e.preventDefault();
+      if (pasteRef.current) pasteRef.current.textContent = '';
+      if (file) return void handlers.current.handleFile(file);
+      const text = dt.getData('text/plain');
+      if (text.trim()) handlers.current.handleText(text);
+      else toast(t.clipboardEmpty, true);
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, [pending, t, toast]);
+
+  const readClipboard = async () => {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const it of items) {
+        const img = it.types.find((ty) => ty.startsWith('image/'));
+        if (img) {
+          const blob = await it.getType(img);
+          return void handleFile(new File([blob], `clipboard.${img.split('/')[1] || 'png'}`, { type: img }));
+        }
+      }
+      for (const it of items) {
+        if (it.types.includes('text/plain')) return void handleText(await (await it.getType('text/plain')).text());
+      }
+      toast(t.clipboardEmpty, true);
+    } catch {
+      toast(t.clipboardDenied, true);
+    }
+  };
+
+  const submit = async () => {
+    if (!pending) return;
+    const fd = new FormData();
+    fd.set('url', pending.url);
+    if (pending.file) fd.set('file', pending.file);
+    setBusy(true);
+    try {
+      await api(`/groups/${g.id}/qr`, { method: 'POST', body: fd });
+      toast(t.uploaded);
+      if (pending.preview) URL.revokeObjectURL(pending.preview);
+      onDone();
+    } catch (e) {
+      toast(errText(t, e), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet title={`${t.upload} · ${g.name}`} onClose={close}>
+      {pending ? (
+        <>
+          {pending.preview ? (
+            <img className="upload-preview" src={pending.preview} alt="" />
+          ) : (
+            <div className="upload-preview link-qr" dangerouslySetInnerHTML={{ __html: renderSVG(pending.url, { border: 2 }) }} />
+          )}
           <dl className="kv">
             <dt>{t.groupName}</dt>
             <dd>{g.name}</dd>
+            <dt>{t.source}</dt>
+            <dd>{pending.source === 'image' ? t.sourceImage : `🔗 ${t.addedByLink}`}</dd>
             <dt>{t.decodedLink}</dt>
             <dd>
-              <code className="break">{upload.url}</code>
+              <code className="break">{pending.url}</code>
             </dd>
             <dt>{t.expiresAt}</dt>
             <dd>{fmtTime(computeExpiresAt(Date.now()), lang)}</dd>
           </dl>
-          <button className="primary block" onClick={doUpload}>
+          <button className="primary block" onClick={submit} disabled={busy}>
             {t.confirmUpload}
           </button>
-        </Sheet>
+          <button className="ghost block" onClick={reset} disabled={busy}>
+            {t.reselect}
+          </button>
+        </>
+      ) : (
+        <>
+          <div
+            className={`dropzone ${dragOver ? 'over' : ''}`}
+            data-testid="dropzone"
+            onClick={() => fileRef.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              const file = pickImageFile(e.dataTransfer.items, e.dataTransfer.files);
+              if (file) return void handleFile(file);
+              const text = e.dataTransfer.getData('text/plain');
+              if (text) handleText(text);
+            }}
+          >
+            <div className="dropzone-icon">⬆︎</div>
+            <div>{busy ? t.decoding : t.dropHint}</div>
+            <button type="button" className="primary small" disabled={busy}>
+              {t.pickImage}
+            </button>
+          </div>
+          <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
+          <div className="paste-row">
+            <div ref={pasteRef} className="paste-area" contentEditable suppressContentEditableWarning role="textbox" aria-label={t.pasteArea} data-placeholder={t.pasteArea} onInput={(e) => (e.currentTarget.textContent = '')} />
+            {canReadClipboard && (
+              <button type="button" className="small" onClick={readClipboard} disabled={busy}>
+                📋 {t.pasteFromClipboard}
+              </button>
+            )}
+          </div>
+          <form
+            className="link-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleText(linkText);
+            }}
+          >
+            <label>
+              {t.orLink}
+              <input value={linkText} onChange={(e) => setLinkText(e.target.value)} placeholder={t.linkPlaceholder} inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+            </label>
+            <button className="block" disabled={!linkText.trim()}>
+              {t.useLink}
+            </button>
+          </form>
+        </>
       )}
-    </li>
+    </Sheet>
   );
 }
 
